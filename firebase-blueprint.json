@@ -1,0 +1,43 @@
+{
+  "entities": {
+    "User": {
+      "title": "User",
+      "description": "User profile and VIP status",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "description": "Firebase Auth UID" },
+        "username": { "type": "string", "description": "Display name" },
+        "email": { "type": "string", "description": "User email" },
+        "role": { "type": "string", "enum": ["user", "admin"], "description": "User role" },
+        "vipUntil": { "type": "string", "format": "date-time", "description": "VIP expiration date" },
+        "isVip": { "type": "boolean", "description": "Whether the user is currently a VIP" },
+        "activationCode": { "type": "string", "description": "The code used to register" }
+      },
+      "required": ["uid", "email", "role", "username", "activationCode"]
+    },
+    "ActivationCode": {
+      "title": "Activation Code",
+      "description": "Codes used to activate VIP status",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string", "description": "The activation code string" },
+        "type": { "type": "string", "enum": ["day", "month", "year", "permanent"], "description": "Duration of the VIP status" },
+        "isUsed": { "type": "boolean", "description": "Whether the code has been used" },
+        "usedBy": { "type": "string", "description": "UID of the user who used the code" },
+        "usedAt": { "type": "string", "format": "date-time", "description": "When the code was used" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "When the code was generated" }
+      },
+      "required": ["code", "type", "isUsed", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": "User",
+      "description": "User profiles"
+    },
+    "/activation_codes/{codeId}": {
+      "schema": "ActivationCode",
+      "description": "Activation codes for VIP access"
+    }
+  }
+}

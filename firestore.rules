@@ -1,0 +1,96 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // ===============================================================
+    // Assumed Data Model
+    // ===============================================================
+    //
+    // Collection: users
+    // Document ID: userId (UID)
+    // Fields:
+    //   - uid: string (required) - Firebase Auth UID
+    //   - username: string (required) - Display name
+    //   - email: string (required) - User email
+    //   - role: string (required, enum: ['user', 'admin']) - User role
+    //   - vipUntil: timestamp (optional) - VIP expiration date
+    //   - isVip: bool (optional) - Whether the user is currently a VIP
+    //   - activationCode: string (required) - The code used to register
+    //
+    // Collection: activation_codes
+    // Document ID: codeId (the code string)
+    // Fields:
+    //   - code: string (required) - The activation code string
+    //   - type: string (required, enum: ['day', 'month', 'year', 'permanent']) - Duration
+    //   - isUsed: bool (required) - Whether the code has been used
+    //   - usedBy: string (optional) - UID of the user who used the code
+    //   - usedAt: timestamp (optional) - When the code was used
+    //   - createdAt: timestamp (required) - When the code was generated
+    //
+    // ===============================================================
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+    
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isAuthenticated() &&
+        ((exists(/databases/$(database)/documents/users/$(request.auth.uid)) && 
+          get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin') ||
+         request.auth.token.email == "monsterlok1987@gmail.com");
+    }
+
+    function isValidUser(data) {
+      return data.keys().hasAll(['uid', 'email', 'role', 'username', 'activationCode']) &&
+             data.uid == request.auth.uid &&
+             data.email == request.auth.token.email &&
+             (data.role == 'user' || (data.role == 'admin' && (isAdmin() || data.email == "monsterlok1987@gmail.com"))) &&
+             data.uid is string && data.uid.size() < 128 &&
+             data.email is string && data.email.size() < 128 &&
+             data.username is string && data.username.size() > 0 && data.username.size() < 50 &&
+             (!('photoURL' in data) || (data.photoURL is string && data.photoURL.size() < 2000000)); // Allow photoURL up to 2MB
+    }
+
+    function isValidActivationCodeUpdate(data) {
+      // Users can only update 'isUsed', 'usedBy', and 'usedAt'
+      // And only if it wasn't already used
+      return !resource.data.isUsed &&
+             data.isUsed == true &&
+             data.usedBy == request.auth.uid &&
+             data.usedAt == request.time &&
+             data.code == resource.data.code &&
+             data.type == resource.data.type &&
+             data.createdAt == resource.data.createdAt;
+    }
+
+    // ===============================================================
+    // Rules
+    // ===============================================================
+
+    match /users/{userId} {
+      allow read: if isOwner(userId) || isAdmin();
+      allow create: if isOwner(userId) && isValidUser(request.resource.data) && 
+                      (request.auth.token.email == "monsterlok1987@gmail.com" || 
+                       (exists(/databases/$(database)/documents/activation_codes/$(request.resource.data.activationCode)) && 
+                        get(/databases/$(database)/documents/activation_codes/$(request.resource.data.activationCode)).data.isUsed == false));
+      allow update: if isOwner(userId) && isValidUser(request.resource.data) && 
+                      (request.resource.data.role == resource.data.role || isAdmin()) &&
+                      (request.resource.data.isVip == resource.data.isVip || isAdmin() || request.resource.data.isVip == true);
+    }
+
+    match /activation_codes/{codeId} {
+      allow read: if isAuthenticated();
+      allow get: if isAuthenticated();
+      allow create: if isAdmin();
+      allow update: if false; // 禁止客户端直接修改激活码
+      allow delete: if isAdmin();
+    }
+  }
+}
